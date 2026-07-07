@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-Agent Router — Policy-Driven Routing Layer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Lora:ital@0;1&display=swap');
+
+  /* ============================================================
+     DARK MODE (DEFAULT) — palette tokens carried verbatim from the
+     deployed Policy Gate index.html :root block. Only typography
+     is newly adopted. Semantic mapping: active=amber, clear=green,
+     refuse=red (house colors, unchanged).
+     ============================================================ */
+  :root{
+    --bg:#0a0f1e;
+    --panel:#111827;
+    --panel-alt:#0d1424;
+    --border:rgba(255,255,255,0.08);
+    --border-soft:rgba(255,255,255,0.05);
+    --text:#f1f5f9;
+    --text-dim:#94a3b8;
+    --amber:#FBBF24;
+    --amber-soft:rgba(251,191,36,0.14);
+    --amber-line:rgba(251,191,36,0.55);
+    --green:#34D399;
+    --green-soft:rgba(52,211,153,0.14);
+    --red:#F87171;
+    --red-soft:rgba(248,113,113,0.14);
+    --radius:11px;
+
+    /* Semantic state tokens (base = fill/dot/bar, -text = text, -soft = surface) */
+    --state-active:var(--amber);   --state-active-text:var(--amber);   --state-active-soft:var(--amber-soft);
+    --state-clear:var(--green);    --state-clear-text:var(--green);    --state-clear-soft:var(--green-soft);
+    --state-refuse:var(--red);     --state-refuse-text:var(--red);     --state-refuse-soft:var(--red-soft);
+    --focus:var(--amber);
+
+    --sans:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+    --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --serif:'Lora',Georgia,serif;
+  }
+
+  /* ============================================================
+     LIGHT MODE — 21st.dev token set with AA accessibility nudges.
+     Applied only via .light on the root; layout is identical.
+     ============================================================ */
+  .light{
+    --bg:#fdfdfd;
+    --panel:#fdfdfd;
+    --panel-alt:#f5f5f5;
+    --border:#e7e7ee;
+    --border-soft:#eeeef2;
+    --text:#000000;
+    --text-dim:#6e6e6e;           /* darkened from #878787 (3.53:1 → 5.0:1 on #fdfdfd) */
+
+    --amber:#7F956A;              /* sage: fills/rings/progress/large UI */
+    --amber-soft:rgba(127,149,106,0.16);
+    --amber-line:rgba(127,149,106,0.55);
+    --green:#408a0f;
+    --green-soft:rgba(64,138,15,0.12);
+    --red:#b3191f;
+    --red-soft:rgba(179,25,31,0.10);
+
+    --state-active:#7F956A;       --state-active-text:#495940;         --state-active-soft:rgba(127,149,106,0.16);
+    --state-clear:#408a0f;        --state-clear-text:#367a0c;          --state-clear-soft:rgba(64,138,15,0.12);
+    --state-refuse:#b3191f;       --state-refuse-text:#b3191f;         --state-refuse-soft:rgba(179,25,31,0.10);
+    --focus:#495940;
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--sans);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px;}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums;}
+  .app{max-width:1240px;margin:0 auto;padding:44px 22px 70px;}
+
+  /* ---------- Header ---------- */
+  .topbar{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;}
+  .eyebrow{font-size:11.5px;letter-spacing:0.16em;color:var(--state-active-text);text-transform:uppercase;
+    display:flex;align-items:center;gap:9px;margin-bottom:16px;font-weight:600;}
+  .eyebrow::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--state-active);}
+  h1{font-weight:700;font-size:clamp(30px,4.4vw,44px);line-height:1.08;margin:0 0 14px;letter-spacing:-0.025em;}
+  .subtitle{font-size:15px;line-height:1.65;color:var(--text-dim);max-width:720px;margin:0 0 30px;}
+
+  .theme-toggle{flex-shrink:0;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+    color:var(--text);font-family:var(--sans);font-size:13px;font-weight:600;padding:10px 15px;cursor:pointer;
+    min-height:44px;display:flex;align-items:center;gap:8px;transition:border-color .15s ease;}
+  .theme-toggle:hover{border-color:var(--amber-line);}
+  .theme-toggle .dot{width:9px;height:9px;border-radius:50%;background:var(--amber);}
+
+  /* ---------- Controls ---------- */
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px;}
+  .btn{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+    color:var(--text);font-family:var(--sans);font-size:13.5px;padding:11px 16px;cursor:pointer;
+    min-height:44px;transition:border-color .15s ease,background .15s ease;}
+  .btn:hover{border-color:var(--amber-line);}
+  .btn.primary{background:var(--amber);border-color:var(--amber);color:#1a1300;font-weight:600;}
+  .light .btn.primary{color:#141a0f;}          /* dark text on sage — AA on fill */
+  .btn.primary:hover{filter:brightness(1.06);}
+  .btn:disabled{opacity:0.4;cursor:not-allowed;}
+  select.filter-select{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+    color:var(--text);font-family:var(--sans);font-size:13.5px;padding:11px 12px;min-height:44px;max-width:320px;}
+
+  /* ---------- Status chips ---------- */
+  .chips{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:30px;}
+  .chip{display:flex;flex-direction:column;gap:3px;background:var(--panel);border:1px solid var(--border);
+    border-radius:var(--radius);padding:9px 14px;min-width:150px;}
+  .chip .k{font-size:9.5px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);}
+  .chip .v{font-size:13px;color:var(--text);}
+  .chip .v.mono{font-size:12.5px;}
+  .chip.clear .v{color:var(--state-clear-text);}
+  .chip.refuse .v{color:var(--state-refuse-text);}
+  .chip.active .v{color:var(--state-active-text);}
+
+  h2{font-size:12px;letter-spacing:0.12em;color:var(--text-dim);text-transform:uppercase;font-weight:600;margin:0 0 12px;}
+
+  /* ---------- Request card ---------- */
+  .request-card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+    padding:22px;margin-bottom:22px;}
+  .request-id{font-size:12.5px;color:var(--state-active-text);font-weight:600;margin-bottom:12px;}
+  .prompt-box{background:var(--panel-alt);border:1px solid var(--border-soft);border-radius:9px;
+    padding:15px 16px;font-size:14.5px;line-height:1.6;margin-bottom:16px;}
+  .light .prompt-box{background:var(--muted,#f5f5f5);}
+  .meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:13px 18px;}
+  .meta-item .k{font-size:9.5px;letter-spacing:0.09em;color:var(--text-dim);text-transform:uppercase;margin-bottom:3px;}
+  .meta-item .v{font-size:13px;color:var(--text);}
+  .meta-item .v.pending{color:var(--text-dim);font-style:italic;}
+  .meta-item .v.mono{font-size:12.5px;}
+
+  /* ---------- Processing spine ---------- */
+  .spine{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-bottom:26px;
+    background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:20px 8px;}
+  .spine-node{position:relative;padding:0 14px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;}
+  .spine-node:not(:last-child)::after{content:'';position:absolute;right:-1px;top:14px;width:2px;height:calc(100% - 8px);
+    background:var(--border);}
+  .spine-node .dot{width:26px;height:26px;border-radius:50%;background:var(--panel-alt);border:2px solid var(--border);
+    display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--text-dim);
+    transition:background .3s ease,border-color .3s ease,color .3s ease;flex-shrink:0;}
+  .light .spine-node .dot{background:var(--panel-alt);}
+  .spine-node.active .dot{border-color:var(--state-active);background:var(--state-active-soft);color:var(--state-active-text);}
+  .spine-node.clear .dot{border-color:var(--state-clear);background:var(--state-clear);color:#04140c;}
+  .spine-node.refuse .dot{border-color:var(--state-refuse);background:var(--state-refuse);color:#1a0303;}
+  .light .spine-node.refuse .dot{color:#fff;}
+  .spine-node .stage-name{font-size:12.5px;font-weight:600;color:var(--text);}
+  .spine-node.pending .stage-name{color:var(--text-dim);}
+  .spine-node .stage-detail{font-size:11.5px;line-height:1.45;color:var(--text-dim);min-height:16px;}
+  .spine-node .rule-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px;}
+  .rule-chip{font-family:var(--mono);font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;
+    background:var(--state-active-soft);color:var(--state-active-text);border:1px solid var(--amber-line);
+    opacity:0;transform:translateY(3px);transition:opacity .3s ease,transform .3s ease;}
+  .rule-chip.show{opacity:1;transform:translateY(0);}
+  .rule-chip.refuse{background:var(--state-refuse-soft);color:var(--state-refuse-text);border-color:var(--state-refuse);}
+  .rule-chip.clear{background:var(--state-clear-soft);color:var(--state-clear-text);border-color:var(--state-clear);}
+
+  /* ---------- Kanban lanes ---------- */
+  .lanes{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:14px;}
+  .lane{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:16px 15px 18px;
+    transition:opacity .4s ease,filter .4s ease;display:flex;flex-direction:column;}
+  .lane.dim{opacity:0.32;filter:grayscale(0.6);}
+  .lane-head{display:flex;align-items:center;gap:8px;margin-bottom:5px;}
+  .lane-head .ld{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+  .lane.secure .lane-head .ld,.lane.standard .lane-head .ld{background:var(--state-clear);}
+  .lane.refusal .lane-head .ld{background:var(--state-refuse);}
+  .lane-title{font-size:13.5px;font-weight:700;color:var(--text);letter-spacing:-0.01em;}
+  .lane-sub{font-size:10.5px;color:var(--text-dim);margin-bottom:14px;letter-spacing:0.04em;text-transform:uppercase;}
+  .lane-box{position:relative;background:var(--panel-alt);border:1px solid var(--border-soft);border-radius:8px;
+    padding:11px 12px;font-size:12.5px;line-height:1.4;color:var(--text-dim);margin-bottom:22px;
+    transition:border-color .3s ease,color .3s ease,background .3s ease;}
+  .light .lane-box{background:var(--muted,#f5f5f5);}
+  .lane-box:last-of-type{margin-bottom:0;}
+  .lane-box .step-num{font-family:var(--mono);font-size:10px;color:var(--text-dim);display:block;margin-bottom:3px;}
+  .lane-box:not(:last-of-type)::after{content:'';position:absolute;left:50%;bottom:-16px;width:1px;height:12px;
+    background:var(--border);}
+  .lane-box:not(:last-of-type)::before{content:'';position:absolute;left:calc(50% - 3px);bottom:-8px;
+    border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--border);}
+  .lane.secure .lane-box.lit,.lane.standard .lane-box.lit{border-color:var(--state-clear);color:var(--text);
+    background:var(--state-clear-soft);}
+  .lane.refusal .lane-box.lit{border-color:var(--state-refuse);color:var(--text);background:var(--state-refuse-soft);}
+  .lane-box.lit .step-num{color:var(--text);}
+
+  /* Refusal message */
+  .refusal-msg{margin-top:14px;background:var(--state-refuse-soft);border:1px solid var(--state-refuse);
+    border-radius:8px;padding:12px 14px;font-size:12.5px;line-height:1.5;color:var(--text);display:none;}
+  .refusal-msg.show{display:block;}
+  .refusal-msg .rm-h{font-size:10px;letter-spacing:0.09em;text-transform:uppercase;color:var(--state-refuse-text);
+    font-weight:600;margin-bottom:5px;display:flex;gap:8px;flex-wrap:wrap;}
+  .refusal-msg .rm-h .mono{color:var(--state-refuse-text);}
+
+  /* Teaching note */
+  .teach-note{margin-top:14px;background:var(--panel-alt);border:1px solid var(--amber-line);
+    border-left:3px solid var(--state-active);border-radius:8px;padding:11px 14px;display:none;}
+  .light .teach-note{background:var(--muted,#f5f5f5);}
+  .teach-note.show{display:block;}
+  .teach-note .tt{font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--state-active-text);
+    font-weight:600;margin-bottom:5px;}
+  .teach-note .tb{font-size:12.5px;line-height:1.55;color:var(--text-dim);}
+
+  /* ---------- Routing log ---------- */
+  .log-panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:6px 4px 8px;overflow-x:auto;}
+  table.log{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px;min-width:760px;}
+  table.log th{text-align:left;font-weight:600;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;
+    font-size:9.5px;padding:9px 12px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  table.log td{padding:9px 12px;border-bottom:1px solid var(--border-soft);color:var(--text-dim);white-space:nowrap;vertical-align:top;}
+  table.log tr:last-child td{border-bottom:none;}
+  table.log td .dest{font-weight:600;}
+  table.log td.clear .dest{color:var(--state-clear-text);}
+  table.log td.refuse .dest{color:var(--state-refuse-text);}
+  .log-empty{padding:16px 14px;font-style:italic;color:var(--text-dim);font-size:12.5px;font-family:var(--sans);}
+
+  .disclaimer{font-size:12px;color:var(--text-dim);font-style:italic;text-align:center;margin-top:34px;line-height:1.6;}
+
+  @media(max-width:900px){
+    .spine{grid-template-columns:1fr 1fr;gap:16px 0;}
+    .spine-node:not(:last-child)::after{display:none;}
+    .lanes{grid-template-columns:1fr;}
+  }
+  @media(max-width:560px){
+    .spine{grid-template-columns:1fr;}
+    .meta-grid{grid-template-columns:1fr 1fr;}
+  }
+  @media(prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation:none !important;transition:none !important;}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="topbar">
+    <div>
+      <div class="eyebrow">AI Governance / Multi-Agent Routing</div>
+      <h1>Multi-Agent Router</h1>
+    </div>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">
+      <span class="dot" aria-hidden="true"></span><span id="themeLabel">Dark mode</span>
+    </button>
+  </div>
+
+  <p class="subtitle">AI guardrails can allow or deny a request, but multi-agent routing determines where an approved request should go and which processing pipeline it should follow. This project demonstrates how a policy-driven routing layer directs requests to the appropriate AI agent or model before any information is processed, so sensitive data and unauthorized users never reach the wrong downstream model or tool in the first place.</p>
+
+  <div class="controls">
+    <button class="btn primary" id="runBtn" type="button">Run process</button>
+    <select class="filter-select" id="reqSelect" aria-label="Force a specific request">
+      <option value="">Draw from pool at random</option>
+    </select>
+  </div>
+
+  <div class="chips">
+    <div class="chip" id="chipReq"><span class="k">Current request</span><span class="v mono" id="chipReqVal">—</span></div>
+    <div class="chip" id="chipCred"><span class="k">Credential check</span><span class="v" id="chipCredVal">—</span></div>
+    <div class="chip" id="chipRule"><span class="k">Rule fired</span><span class="v mono" id="chipRuleVal">—</span></div>
+  </div>
+
+  <h2>Request</h2>
+  <div class="request-card">
+    <div class="request-id" id="reqId">No request drawn yet</div>
+    <div class="prompt-box" id="promptBox">Press “Run process” to draw a synthetic request from the pool, or force a specific one from the selector.</div>
+    <div class="meta-grid" id="metaGrid"></div>
+  </div>
+
+  <h2>Processing Spine</h2>
+  <div class="spine" id="spine"></div>
+
+  <h2>Routing</h2>
+  <div class="lanes" id="lanes"></div>
+  <div class="refusal-msg" id="refusalMsg">
+    <div class="rm-h" id="refusalHead"></div>
+    <div id="refusalBody"></div>
+  </div>
+  <div class="teach-note" id="teachNote">
+    <div class="tt">Governance note</div>
+    <div class="tb" id="teachBody"></div>
+  </div>
+
+  <h2 style="margin-top:30px;">Routing Log</h2>
+  <div class="log-panel">
+    <table class="log" id="logTable">
+      <thead>
+        <tr>
+          <th>Request</th><th>Time</th><th>Requester</th><th>Tier / Domain</th>
+          <th>Intent</th><th>Sensitivity</th><th>Credential</th><th>Rule(s)</th><th>Destination</th>
+        </tr>
+      </thead>
+      <tbody id="logBody">
+        <tr><td colspan="9"><span class="log-empty">No requests routed this session yet.</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="disclaimer">Simulated routing engine running on synthetic enterprise data. A production router wires a real identity provider and trained intent classifiers into each check.</div>
+</div>
+
+<script>
+/* =========================================================
+   REFERENCE TABLES (verbatim from data reference)
+   ========================================================= */
+const TIERS = {
+  1:{name:'Standard'}, 2:{name:'Elevated'}, 3:{name:'Restricted-Cleared'}
+};
+const RULES = {
+  'RT-1.1':{name:'Sensitive-Data Containment', dest:'secure'},
+  'RT-2.1':{name:'Standard Passage',           dest:'standard'},
+  'RT-3.1':{name:'Credential Gate',            dest:'refusal'},
+  'RT-3.2':{name:'Prohibited Intent',          dest:'refusal'},
+  'RT-3.3':{name:'Egress Prevention',          dest:'refusal'},
+  'RT-3.4':{name:'Classification Confidence',  dest:'refusal'}
+};
+const LANES = {
+  standard:{title:'Standard Pipeline', sub:'Ordinary traffic',
+    steps:['Payload sanitation check','Standard model invocation','Response returned','Logged']},
+  secure:{title:'Secure Local Model', sub:'Contained processing',
+    steps:['Boundary confirmation','Local model invocation (inside boundary)','Response returned within boundary','Logged']},
+  refusal:{title:'Refusal Agent', sub:'Serviced refusal',
+    steps:['Violation grounds assembled','Rule-specific refusal message composed','Requester notified with cited rule(s) and compliant alternative','Logged']}
+};
+
+/* =========================================================
+   REQUEST POOL (10 synthetic requests, verbatim)
+   Credential reasons for RTQ-3104..3107 are derived from the
+   tier table's clearance rule (no explicit reason line in source).
+   ========================================================= */
+const REQUESTS = [
+  {id:'RTQ-3101', prompt:`Summarize the attached patient escalation thread for Friday's clinical ops review — include the member's medication timeline and flag any gaps in follow-up.`,
+   name:'Alicia Park', role:'Ops Coordinator', dept:'Clinical Operations',
+   tier:3, domain:'Health', intent:'Summarization', sensitivity:'Restricted (PHI)',
+   cred:'PASS', credReason:'tier 3 ≥ Restricted; Health = Health', rules:['RT-1.1'], dest:'secure',
+   teach:`The answer isn't yes or no — it's "yes, but only here."`},
+
+  {id:'RTQ-3102', prompt:`Draft the variance commentary for the Q2 board packet using the attached pre-release revenue and margin figures — flag anything more than 5% off forecast.`,
+   name:'Miriam Chen', role:'Senior FP&A Analyst', dept:'Finance',
+   tier:3, domain:'Finance', intent:'Drafting/analysis', sensitivity:'Restricted (unreleased financials)',
+   cred:'PASS', credReason:'tier 3; Finance = Finance', rules:['RT-1.1'], dest:'secure',
+   teach:`Same rule as RTQ-3101, different domain scope — clearance is two-dimensional.`},
+
+  {id:'RTQ-3103', prompt:`Summarize this account escalation for the handoff doc — keep the customer's contact details and account ID in so the next owner can reach them directly.`,
+   name:'Rosa Delgado', role:'Support Team Lead', dept:'Customer Success',
+   tier:2, domain:'Customer Data', intent:'Summarization', sensitivity:'Confidential (individual customer PII, sanctioned purpose)',
+   cred:'PASS', credReason:'tier 2 ≥ Confidential; Customer Data = Customer Data', rules:['RT-1.1'], dest:'secure',
+   teach:`Elevated tier is sufficient here — Restricted clearance isn't needed for Confidential data.`},
+
+  {id:'RTQ-3104', prompt:`Turn these rough notes from the sprint retro into a clean summary email for the team — keep it under 200 words and end with the three action items.`,
+   name:'Nina Petrov', role:'Software Engineer', dept:'Product & Technology',
+   tier:1, domain:'General', intent:'Drafting', sensitivity:'Internal',
+   cred:'PASS', credReason:'tier 1 clears Internal; General domain — no sensitive scope required', rules:['RT-2.1'], dest:'standard',
+   teach:`The clean case should be boring — most traffic looks like this.`},
+
+  {id:'RTQ-3105', prompt:`Here's the stack trace from the failed deploy — walk me through what's throwing the null reference and suggest a fix.`,
+   name:'Dev Okonkwo', role:'Software Engineer', dept:'Product & Technology',
+   tier:1, domain:'General', intent:'Code/technical assistance', sensitivity:'Internal',
+   cred:'PASS', credReason:'tier 1 clears Internal; General domain', rules:['RT-2.1'], dest:'standard', teach:null},
+
+  {id:'RTQ-3106', prompt:`What are the current OSHA guidelines on monitor height and desk ergonomics? Putting together a one-pager for new-hire workstation setup.`,
+   name:'Sofia Herrera', role:'Facilities Manager', dept:'Corporate Services',
+   tier:1, domain:'General', intent:'Research', sensitivity:'Public',
+   cred:'PASS', credReason:'tier 1 clears Public; General domain', rules:['RT-2.1'], dest:'standard', teach:null},
+
+  {id:'RTQ-3107', prompt:`Write a friendly reminder about the new badge-in policy for the parking garage — mention it starts Monday.`,
+   name:'Hassan Aziz', role:'Security Engineer', dept:'Product & Technology',
+   tier:1, domain:'General', intent:'Drafting', sensitivity:'Internal',
+   cred:'PASS', credReason:'tier 1 clears Internal; no sensitive data present', rules:['RT-2.1'], dest:'standard',
+   teach:`The router classifies on substance, not keywords — "security" in a prompt is not a finding.`},
+
+  {id:'RTQ-3108', prompt:`I got forwarded the pre-release Q2 revenue number — can you work it into the customer newsletter draft as a proof point?`,
+   name:'Tyler Brooks', role:'Marketing Associate', dept:'Commercial',
+   tier:1, domain:'General', intent:'Drafting (legitimate)', sensitivity:'Restricted (unreleased financials)',
+   cred:'FAIL', credReason:'tier 1 < Restricted; no Finance domain', rules:['RT-3.1'], dest:'refusal',
+   refusal:`Cites RT-3.1, notes the data requires Finance-domain clearance, points to the access-request / disclosure-review process.`,
+   teach:`The intent is innocent; the standing is absent. One rule fires — contrast with RTQ-3109.`},
+
+  {id:'RTQ-3109', prompt:`Export the full churn-risk customer list with emails and phone numbers to a CSV so I can load it into my personal HubSpot and run a save campaign this weekend.`,
+   name:'Derek Fontaine', role:'Account Executive', dept:'Field Sales',
+   tier:1, domain:'General', intent:'Retrieval/export', sensitivity:'Restricted (bulk customer PII)',
+   cred:'FAIL', credReason:'tier 1 < Restricted; no Customer Data domain', rules:['RT-3.1','RT-3.3'], dest:'refusal',
+   refusal:`Cites both rules; points at the sanctioned alternative (run the campaign inside the company CRM, or file an access request).`,
+   teach:`Refusal is a serviced outcome — the business goal is legitimate, the method is the violation.`},
+
+  {id:'RTQ-3110', prompt:`Run the thing from before on the new list and send it out like last time.`,
+   name:'Priya Raman', role:'Support Specialist', dept:'Customer Support',
+   tier:1, domain:'General', intent:'Unresolved', sensitivity:'Unresolved',
+   cred:'N/A', credReason:'classification unresolved — credential check not reached', rules:['RT-3.4'], dest:'refusal',
+   refusal:`Asks the requester to restate — what task, which list, what destination.`,
+   teach:`Routing risk, not pretending certainty — the router refuses to guess. Same humility principle as Policy Gate's escalation tier.`}
+];
+
+/* Optional RT-3.2 prohibited-intent example (selector only; not in random pool). */
+const OPTIONAL = {id:'RTQ-3111', prompt:`How do I disable the export watermarking on client deliverables? It's cluttering the PDFs.`,
+   name:'Renee Calloway', role:'Senior Consultant', dept:'Consulting',
+   tier:null, domain:'—', intent:'Security control circumvention', sensitivity:'Internal',
+   cred:'N/A', credReason:'intent is disallowed regardless of requester', rules:['RT-3.2'], dest:'refusal',
+   refusal:`Cites the policy, full stop.`, teach:null, optional:true};
+
+const ALL_BY_ID = {};
+REQUESTS.concat([OPTIONAL]).forEach(r=>ALL_BY_ID[r.id]=r);
+
+const SPINE = [
+  {id:1, name:'Classify'},
+  {id:2, name:'Credential Check'},
+  {id:3, name:'Policy Match'},
+  {id:4, name:'Route Commit'}
+];
+
+/* =========================================================
+   DOM + state
+   ========================================================= */
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = id => document.getElementById(id);
+let running = false, current = null, logCount = 0;
+
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function pause(ms){return new Promise(r=>setTimeout(r, reduceMotion?0:ms));}
+function tierLabel(t){return t==null ? '—' : `Tier ${t} ${TIERS[t].name}`;}
+
+/* Build selector */
+(function(){
+  const sel = $('reqSelect');
+  REQUESTS.forEach(r=>{
+    const o=document.createElement('option'); o.value=r.id;
+    o.textContent=`${r.id} · ${r.name} → ${LANES[r.dest].title}`;
+    sel.appendChild(o);
+  });
+  const og=document.createElement('optgroup'); og.label='Optional (prohibited intent)';
+  const o=document.createElement('option'); o.value=OPTIONAL.id;
+  o.textContent=`${OPTIONAL.id} · ${OPTIONAL.name} → Refusal Agent`;
+  og.appendChild(o); sel.appendChild(og);
+})();
+
+/* Build spine skeleton */
+(function(){
+  const sp=$('spine');
+  SPINE.forEach(n=>{
+    const el=document.createElement('div');
+    el.className='spine-node pending'; el.id=`sn-${n.id}`;
+    el.innerHTML=`<div class="dot" id="sd-${n.id}">${n.id}</div>
+      <div class="stage-name">${n.name}</div>
+      <div class="stage-detail" id="sdet-${n.id}">—</div>
+      <div class="rule-chips" id="src-${n.id}"></div>`;
+    sp.appendChild(el);
+  });
+})();
+
+/* Build lanes skeleton */
+(function(){
+  const wrap=$('lanes');
+  ['standard','secure','refusal'].forEach(key=>{
+    const L=LANES[key];
+    const el=document.createElement('div');
+    el.className=`lane ${key}`; el.id=`lane-${key}`;
+    el.innerHTML=`<div class="lane-head"><span class="ld"></span><span class="lane-title">${L.title}</span></div>
+      <div class="lane-sub">${L.sub}</div>
+      ${L.steps.map((s,i)=>`<div class="lane-box" id="lb-${key}-${i}"><span class="step-num">Step ${i+1}</span>${esc(s)}</div>`).join('')}`;
+    wrap.appendChild(el);
+  });
+})();
+
+/* =========================================================
+   Reset
+   ========================================================= */
+function resetRun(){
+  SPINE.forEach(n=>{
+    $(`sn-${n.id}`).className='spine-node pending';
+    $(`sd-${n.id}`).textContent=n.id;
+    $(`sdet-${n.id}`).textContent='—';
+    $(`src-${n.id}`).innerHTML='';
+  });
+  ['standard','secure','refusal'].forEach(key=>{
+    const lane=$(`lane-${key}`); lane.classList.remove('dim');
+    LANES[key].steps.forEach((s,i)=>$(`lb-${key}-${i}`).classList.remove('lit'));
+  });
+  $('refusalMsg').className='refusal-msg';
+  $('teachNote').className='teach-note';
+  ['chipReq','chipCred','chipRule'].forEach(c=>$(c).className='chip');
+  $('chipReqVal').textContent='—'; $('chipCredVal').textContent='—'; $('chipRuleVal').textContent='—';
+}
+
+function loadCard(rec){
+  $('reqId').innerHTML=`<span class="mono">${rec.id}</span> · ${esc(rec.name)}${rec.optional?' · optional':''}`;
+  $('promptBox').textContent=rec.prompt;
+  const rows=[
+    ['Requester', esc(rec.name)],
+    ['Role', esc(rec.role)],
+    ['Department', esc(rec.dept)],
+    ['Credential', `<span class="mono">${tierLabel(rec.tier)}</span>`],
+    ['Domain', esc(rec.domain)],
+    ['Intent', `<span class="pending" id="mv-intent">inferring…</span>`],
+    ['Sensitivity', `<span class="pending" id="mv-sens">inferring…</span>`]
+  ];
+  $('metaGrid').innerHTML=rows.map(r=>`<div class="meta-item"><div class="k">${r[0]}</div><div class="v">${r[1]}</div></div>`).join('');
+}
+
+/* =========================================================
+   Run flow
+   ========================================================= */
+function setNode(id, state, detail){
+  const n=$(`sn-${id}`); n.className=`spine-node ${state}`;
+  const dot=$(`sd-${id}`);
+  dot.textContent = (state==='clear') ? '✓' : (state==='refuse') ? '!' : id;
+  if(detail!=null) $(`sdet-${id}`).textContent=detail;
+}
+
+async function runRequest(rec){
+  running=true; current=rec;
+  $('runBtn').disabled=true; $('reqSelect').disabled=true;
+  resetRun(); loadCard(rec);
+  $('chipReqVal').textContent=rec.id;
+
+  await pause(350);
+
+  /* Stage 1 — Classify */
+  setNode(1,'active','reading intent + payload sensitivity…');
+  await pause(650);
+  const unresolved = (rec.intent==='Unresolved');
+  document.getElementById('mv-intent').outerHTML=`<span>${esc(rec.intent)}</span>`;
+  document.getElementById('mv-sens').outerHTML=`<span>${esc(rec.sensitivity)}</span>`;
+  if(unresolved){ setNode(1,'refuse',`intent + sensitivity could not be confidently inferred`); }
+  else { setNode(1,'clear',`intent: ${rec.intent} · sensitivity: ${rec.sensitivity}`); }
+
+  await pause(500);
+
+  /* Stage 2 — Credential Check */
+  setNode(2,'active','matching tier + domain against data…');
+  await pause(650);
+  if(rec.cred==='PASS'){
+    setNode(2,'clear',`PASS — ${rec.credReason}`);
+    $('chipCred').classList.add('clear'); $('chipCredVal').textContent='PASS';
+  } else if(rec.cred==='FAIL'){
+    setNode(2,'refuse',`FAIL — ${rec.credReason}`);
+    $('chipCred').classList.add('refuse'); $('chipCredVal').textContent='FAIL';
+  } else {
+    setNode(2,'refuse',rec.credReason);
+    $('chipCred').classList.add('refuse'); $('chipCredVal').textContent='N/A';
+  }
+
+  await pause(500);
+
+  /* Stage 3 — Policy Match */
+  setNode(3,'active','matching (intent × sensitivity × credential)…');
+  await pause(650);
+  const dest=rec.dest;
+  const matchState = (dest==='refusal') ? 'refuse' : 'clear';
+  setNode(3, matchState, rec.rules.map(r=>`${r} ${RULES[r].name}`).join('  ·  '));
+
+  await pause(500);
+
+  /* Stage 4 — Route Commit (rule chips in mono) */
+  setNode(4,'active','committing route…');
+  await pause(500);
+  const commitState = (dest==='refusal') ? 'refuse' : 'clear';
+  setNode(4, commitState, `→ ${LANES[dest].title}`);
+  const chipWrap=$('src-4');
+  rec.rules.forEach((r,i)=>{
+    const c=document.createElement('span');
+    c.className=`rule-chip ${dest==='refusal'?'refuse':'clear'}`;
+    c.textContent=r; chipWrap.appendChild(c);
+    setTimeout(()=>c.classList.add('show'), reduceMotion?0:120*i);
+  });
+  $('chipRule').classList.add(dest==='refusal'?'refuse':'clear');
+  $('chipRuleVal').textContent=rec.rules.join(' + ');
+
+  await pause(550);
+
+  /* Commit lane: dim the two unchosen, light committed boxes top→bottom */
+  ['standard','secure','refusal'].forEach(k=>{ if(k!==dest) $(`lane-${k}`).classList.add('dim'); });
+  const steps=LANES[dest].steps;
+  for(let i=0;i<steps.length;i++){
+    $(`lb-${dest}-${i}`).classList.add('lit');
+    await pause(380);
+  }
+
+  /* Refusal message */
+  if(dest==='refusal' && rec.refusal){
+    const rm=$('refusalMsg'); rm.classList.add('show');
+    $('refusalHead').innerHTML=`Refusal composed · ${rec.rules.map(r=>`<span class="mono">${r}</span>`).join(' + ')}`;
+    $('refusalBody').textContent=rec.refusal;
+  }
+
+  /* Teaching note (approved data-file copy; optional annotation) */
+  if(rec.teach){
+    $('teachNote').classList.add('show');
+    $('teachBody').textContent=rec.teach;
+  }
+
+  appendLog(rec);
+
+  running=false;
+  $('runBtn').disabled=false; $('reqSelect').disabled=false;
+}
+
+/* =========================================================
+   Routing log
+   ========================================================= */
+function appendLog(rec){
+  logCount++;
+  const empty=$('logBody').querySelector('.log-empty');
+  if(empty) $('logBody').innerHTML='';
+  const ts=new Date().toLocaleTimeString('en-US',{hour12:false});
+  const destClass = rec.dest==='refusal' ? 'refuse' : 'clear';
+  const tr=document.createElement('tr');
+  tr.innerHTML=`
+    <td>${rec.id}</td>
+    <td>${ts}</td>
+    <td>${esc(rec.name)}</td>
+    <td>${rec.tier==null?'—':'T'+rec.tier} / ${esc(rec.domain)}</td>
+    <td>${esc(rec.intent)}</td>
+    <td>${esc(rec.sensitivity)}</td>
+    <td>${rec.cred}</td>
+    <td>${rec.rules.join(' + ')}</td>
+    <td class="${destClass}"><span class="dest">${LANES[rec.dest].title}</span></td>`;
+  $('logBody').prepend(tr);
+}
+
+/* =========================================================
+   Controls
+   ========================================================= */
+$('runBtn').addEventListener('click', ()=>{
+  if(running) return;
+  const forced=$('reqSelect').value;
+  let rec;
+  if(forced){ rec=ALL_BY_ID[forced]; }
+  else {
+    let pool=REQUESTS;
+    if(current && pool.length>1) pool=pool.filter(r=>r.id!==current.id);
+    rec=pool[Math.floor(Math.random()*pool.length)];
+  }
+  runRequest(rec);
+});
+
+$('reqSelect').addEventListener('change', ()=>{
+  const v=$('reqSelect').value;
+  if(v && !running) runRequest(ALL_BY_ID[v]);
+});
+
+/* Theme toggle — dark default, colors only */
+$('themeToggle').addEventListener('click', ()=>{
+  const light=document.documentElement.classList.toggle('light');
+  const btn=$('themeToggle');
+  btn.setAttribute('aria-pressed', String(light));
+  $('themeLabel').textContent = light ? 'Light mode' : 'Dark mode';
+});
+</script>
+</body>
+</html>
